@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Audio Quality Checker</title>
+<style>body{font:17px system-ui,sans-serif;max-width:640px;margin:48px auto;padding:0 20px;color:#e9eef7;background:#121722}h1{line-height:1.1}p{line-height:1.6;color:#c0cad9}input{max-width:100%;padding:15px 0}pre{white-space:pre-wrap;background:#202a3b;padding:20px;border-radius:12px;line-height:1.6}small{color:#aab6c6}</style>
+<main><h1>Audio Quality Checker</h1><p>Inspect RIFF/WAVE audio metadata locally. Your file never leaves your device.</p><label for="file">Choose a WAV file</label><br><input id="file" type="file" accept=".wav,audio/wav,audio/x-wav"><pre id="out" role="status">No file selected.</pre><small>Metadata cannot prove that an audio file originated from a lossless recording. Compressed sources can be converted to WAV.</small></main>
+<script>
+function inspectWav(buffer){
+ const v=new DataView(buffer); const tag=p=>String.fromCharCode(...new Uint8Array(buffer,p,4));
+ if(v.byteLength<12||tag(0)!=='RIFF'||tag(8)!=='WAVE')throw Error('Only standard little-endian RIFF/WAVE files are supported.');
+ const end=v.getUint32(4,true)+8;if(end>v.byteLength||end<12)throw Error('Invalid or truncated RIFF file.');
+ let fmt=null,data=null;
+ for(let p=12;p+8<=end;){const id=tag(p), n=v.getUint32(p+4,true),s=p+8;if(s+n>end)throw Error('Truncated WAV chunk.');
+ if(id==='fmt '){if(n<16)throw Error('Invalid format chunk.');let code=v.getUint16(s,true);if(code===65534&&n>=40&&v.getUint16(s+16,true)>=22){const guid=Array.from(new Uint8Array(buffer,s+24,16));if(guid.slice(2).join(',')==='0,0,0,0,16,0,128,0,0,170,0,56,155,113')code=v.getUint16(s+24,true);}fmt={code,channels:v.getUint16(s+2,true),rate:v.getUint32(s+4,true),bytes:v.getUint32(s+8,true),align:v.getUint16(s+12,true),bits:v.getUint16(s+14,true)};}
+ if(id==='data'&&data===null)data=n;p=s+n+(n%2);}
+ if(!fmt||data===null||!fmt.rate||!fmt.channels||!fmt.align||!fmt.bytes)throw Error('Missing or invalid audio metadata.');
+ const pcm=fmt.code===1||fmt.code===3;return {format:fmt.code===1?'Integer PCM':fmt.code===3?'IEEE floating-point PCM':'Other WAV encoding ('+fmt.code+')',rate:fmt.rate,channels:fmt.channels,bits:fmt.bits,bitrate:fmt.bytes*8/1000,duration:pcm?data/fmt.align/fmt.rate:null};
+}
+const file=document.getElementById('file'),out=document.getElementById('out');let seq=0;
+file.addEventListener('change',async()=>{const id=++seq;const f=file.files[0];if(!f){out.textContent='No file selected.';return;}if(f.size>100*1024*1024){out.textContent='This first version supports files up to 100 MiB.';return;}out.textContent='Reading file…';try{const r=inspectWav(await f.arrayBuffer());if(id!==seq)return;out.textContent=[`File: ${f.name}`,`Encoding: ${r.format}`,`Sample rate: ${r.rate.toLocaleString()} Hz`,`Channels: ${r.channels}`,`Bits per sample (header): ${r.bits}`,`Nominal bitrate: ${r.bitrate.toLocaleString()} kbps`,`Duration: ${r.duration===null?'Unavailable for this encoding':r.duration.toFixed(2)+' s'}`].join('\n');}catch(e){if(id===seq)out.textContent=e.message;}});
+</script></html>
